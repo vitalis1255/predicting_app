@@ -1,4 +1,6 @@
 import sqlite3
+from datetime import datetime, timezone
+import os
 import atexit
 from scheduler import SyncScheduler, should_start_scheduler
 from flask import Flask, jsonify, render_template, request
@@ -11,26 +13,87 @@ engine = EloPredictor()
 api_client = FootballDataClient()
 bg_sync = SyncScheduler(app=app, api_client=api_client, engine=engine, db_path=DB_PATH)
 
+def get_db_connection(timeout: float = 30.0) -> sqlite3.Connection:
+  conn = sqlite3.connect(DB_PATH, timeout=timeout)
+  conn.row_factory = sqlite3.Row
+  conn.execute("PRAGMA busy_timeout = 30000;")
+  return conn
+
 
 def init_db() -> None:
-    with sqlite3.connect(DB_PATH) as conn:
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS predictions (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                home_team TEXT NOT NULL,
-                away_team TEXT NOT NULL,
-                predicted_winner TEXT NOT NULL,
-                confidence REAL NOT NULL,
-                home_prob REAL NOT NULL,
-                draw_prob REAL NOT NULL,
-                away_prob REAL NOT NULL,
-                actual_outcome TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-            """
-        )
+  with sqlite3.connect(DB_PATH, timeout=30.0) as conn:
+    conn.execute("PRAGMA journal_mode = WAL;")
+    conn.execute("PRAGMA synchronous = NORMAL;")
+    conn.execute("PRAGMA busy_timeout = 30000;")
+    conn.execute(
+      """
+      CREATE TABLE IF NOT EXISTS predictions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      home_team TEXT NOT NULL,
+      away_team TEXT NOT NULL,
+      predicted_winner TEXT NOT NULL,
+      confidence REAL NOT NULL,
+      home_prob REAL NOT NULL,
+      draw_prob REAL NOT NULL,
+      away_prob REAL NOT NULL,
+      actual_outcome TEXT,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      )
+      """
+    )
+    conn.execute(
+      """
+      CREATE TABLE IF NOT EXISTS scheduler_state (
+      worker_id TEXT PRIMARY KEY,
+      status TEXT NOT NULL,
+      pid INTEGER,
+      last_heartbeat_utc TEXT NOT NULL,
+      last_run_utc TEXT,
+      last_synced_count INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT
+      )
+      """
+    )
+    if os.getenv("RUN_EMBEDDED_SCHEDULER") == "1" and should_start_scheduler(app):
+      init_db()
+      bg_sync.start(fixture_minutes=30, result_minutes=15)
+      atexit.register(bg_sync.stop)
+    else:
+      init_db()
 
+
+def read_worker_heartbeat(worker_id: str = "worker-1") -> dict:
+    init_db()
+    with get_db_connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM scheduler_state WHERE worker_id = ?",
+            (worker_id,),
+        ).fetchone()
+    if not row:
+        return {
+            "worker_id": worker_id,
+            "running": False,
+            "status": "unknown",
+            "last_heartbeat_utc": None,
+            "last_run_utc": None,
+            "last_synced_count": 0,
+            "last_error": None,
+        }
+
+    data = dict(row)
+    hb = data.get("last_heartbeat_utc")
+    stale_seconds = None
+    is_fresh = False
+    if hb:
+        dt = datetime.fromisoformat(hb)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        stale_seconds = int((datetime.now(timezone.utc) - dt).total_seconds())
+        is_fresh = data.get("status") == "running" and stale_seconds <= 120
+
+    data["running"] = is_fresh
+    data["heartbeat_age_seconds"] = stale_seconds
+    return data
 
 @app.route("/")
 def index():
@@ -157,7 +220,8 @@ def sync_results():
 
 @app.get("/api/scheduler/status")
 def scheduler_status():
-  return jsonify(bg_sync.status)
+  worker_id = request.args.get("worker_id", "worker-1")
+  return jsonify(read_worker_heartbeat(worker_id))
 
 
 @app.post("/api/scheduler/run-now")
@@ -171,7 +235,7 @@ if should_start_scheduler(app):
   init_db()
   bg_sync.start(fixture_minutes=30, result_minutes=15)
   atexit.register(bg_sync.stop)
-  
+
 
 if __name__ == "__main__":
   init_db()
