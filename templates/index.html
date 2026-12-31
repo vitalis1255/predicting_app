@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Predicting App</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <main class="container">
+    <h1>Predicting App</h1>
+    <p class="subtitle">Football match winner predictions powered by Flask &amp; Elo ratings.</p>
+    
+    <section class="card row">
+      <label>
+       League
+       <select id="competition">
+         <option value="PL">Premier League (PL)</option>
+         <option value="PD">La Liga (PD)</option>
+         <option value="BL1">Bundesliga (BL1)</option>
+         <option value="SA">Serie A (SA)</option>
+         <option value="CL">Champions League (CL)</option>
+        </select>
+     </label>
+     <div class="actions">
+       <button type="button" id="sync-btn">Sync Finished Results</button>
+      </div>
+    </section>
+
+    <section class="card">
+     <h2>Upcoming Fixtures</h2>
+     <div id="fixtures-list">Loading fixtures...</div>
+    </section>
+    <form id="predict-form" class="card">
+      <div class="row">
+        <label>
+          Home Club
+          <input type="text" id="home_team" placeholder="e.g. Arsenal" required />
+        </label>
+        <label>
+          Away Club
+          <input type="text" id="away_team" placeholder="e.g. Liverpool" required />
+        </label>
+      </div>
+      <button type="submit">Predict Winner</button>
+    </form>
+
+    <section id="result-card" class="card hidden"></section>
+
+    <section class="card">
+      <h2>Recent Predictions</h2>
+      <div id="history-list"></div>
+    </section>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>
