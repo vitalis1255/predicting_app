@@ -1,6 +1,7 @@
 const form = document.getElementById("predict-form");
 const resultCard = document.getElementById("result-card");
 const historyList = document.getElementById("history-list");
+const STALE_THRESHOLD_SECONDS = 120;
 
 async function loadHistory() {
   const res = await fetch("/api/history");
@@ -131,14 +132,65 @@ competitionSelect.addEventListener("change", loadFixtures);
 loadFixtures();
 
 
+function formatAge(seconds) {
+  if (seconds === null || seconds === undefined || Number.isNaN(Number(seconds))) {
+    return "unknown";
+  }
+  if (seconds < 60) return `${seconds}s ago`;
+  const mins = Math.floor(seconds / 60);
+  const rem = seconds % 60;
+  return rem ? `${mins}m ${rem}s ago` : `${mins}m ago`;
+}
+
 async function loadSchedulerStatus() {
-  const res = await fetch("/api/scheduler/status");
-  const s = await res.json();
   const el = document.getElementById("scheduler-status");
-  const lastRun = s.last_run_utc ? new Date(s.last_run_utc).toLocaleTimeString() : "not yet";
-  const err = s.last_error ? ` · Warning: ${s.last_error}` : "";
-  el.textContent = `Scheduler: ${s.running ? "active" : "stopped"} · Last sync: ${lastRun} · Updated: ${s.last_synced_count}${err}`;
+  if (!el) return;
+
+  try {
+    const res = await fetch("/api/scheduler/status?worker_id=worker-1");
+    const s = await res.json();
+
+    if (!res.ok) {
+      el.className = "subtitle status-banner status-stale";
+      el.textContent = `Worker status error: ${s.error || res.statusText}`;
+      return;
+    }
+
+    const pidText = s.pid ? `PID ${s.pid}` : "PID n/a";
+    const age = s.heartbeat_age_seconds;
+    const isStale =
+      s.status === "running" &&
+      (age === null || age === undefined || age > STALE_THRESHOLD_SECONDS || !s.running);
+
+    let stateLabel = "stopped";
+    let stateClass = "status-stopped";
+    if (s.running && !isStale) {
+      stateLabel = "healthy";
+      stateClass = "status-healthy";
+    } else if (isStale) {
+      stateLabel = "stale heartbeat";
+      stateClass = "status-stale";
+    }
+
+    const lastRun = s.last_run_utc
+      ? new Date(s.last_run_utc).toLocaleTimeString()
+      : "not yet";
+    const err = s.last_error ? ` · Warning: ${s.last_error}` : "";
+
+    el.className = `subtitle status-banner ${stateClass}`;
+    el.innerHTML = `
+      <span class="status-dot" aria-hidden="true"></span>
+      <strong>Worker (${s.worker_id || "worker-1"}, ${pidText}):</strong>
+      ${stateLabel}
+      · Heartbeat: ${formatAge(age)}
+      · Last sync: ${lastRun}
+      · Updated: ${s.last_synced_count ?? 0}${err}
+    `;
+  } catch (err) {
+    el.className = "subtitle status-banner status-stale";
+    el.textContent = `Worker status unreachable: ${err.message}`;
+  }
 }
 
 loadSchedulerStatus();
-setInterval(loadSchedulerStatus, 60000);
+setInterval(loadSchedulerStatus, 30000);
