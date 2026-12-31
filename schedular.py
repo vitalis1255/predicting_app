@@ -102,6 +102,6 @@ class SyncScheduler:
 
 
 def should_start_scheduler(app) -> bool:
-    if app.debug:
-      return os.environ.get("WERKZEUG_RUN_MAIN") == "true"
-    return True
+  if app.debug:
+    return os.environ.get("WERKZEUG_RUN_MAIN") == "true"
+  return True

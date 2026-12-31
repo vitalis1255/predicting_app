@@ -1,4 +1,6 @@
 import sqlite3
+import atexit
+from scheduler import SyncScheduler, should_start_scheduler
 from flask import Flask, jsonify, render_template, request
 from predictor import EloPredictor
 from football_api import FootballDataClient
@@ -7,6 +9,7 @@ app = Flask(__name__)
 DB_PATH = "predictions.db"
 engine = EloPredictor()
 api_client = FootballDataClient()
+bg_sync = SyncScheduler(app=app, api_client=api_client, engine=engine, db_path=DB_PATH)
 
 
 def init_db() -> None:
@@ -150,6 +153,25 @@ def sync_results():
 
     return jsonify({"synced": updated, "competition": competition})
 
+
+
+@app.get("/api/scheduler/status")
+def scheduler_status():
+  return jsonify(bg_sync.status)
+
+
+@app.post("/api/scheduler/run-now")
+def scheduler_run_now():
+  bg_sync.sync_results_job()
+  bg_sync.refresh_fixtures_job()
+  return jsonify(bg_sync.status)
+
+
+if should_start_scheduler(app):
+  init_db()
+  bg_sync.start(fixture_minutes=30, result_minutes=15)
+  atexit.register(bg_sync.stop)
+  
 
 if __name__ == "__main__":
   init_db()

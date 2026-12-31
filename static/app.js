@@ -129,3 +129,16 @@ syncBtn.addEventListener("click", async () => {
 
 competitionSelect.addEventListener("change", loadFixtures);
 loadFixtures();
+
+
+async function loadSchedulerStatus() {
+  const res = await fetch("/api/scheduler/status");
+  const s = await res.json();
+  const el = document.getElementById("scheduler-status");
+  const lastRun = s.last_run_utc ? new Date(s.last_run_utc).toLocaleTimeString() : "not yet";
+  const err = s.last_error ? ` · Warning: ${s.last_error}` : "";
+  el.textContent = `Scheduler: ${s.running ? "active" : "stopped"} · Last sync: ${lastRun} · Updated: ${s.last_synced_count}${err}`;
+}
+
+loadSchedulerStatus();
+setInterval(loadSchedulerStatus, 60000);
